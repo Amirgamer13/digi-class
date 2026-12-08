@@ -253,3 +253,37 @@ def create_user(payload: UserCreateRequest, admin: dict = Depends(require_school
         raise HTTPException(status_code=409, detail="این نام کاربری قبلاً در مدرسه ثبت شده است.")
     return {"id": row[0], "username": row[1], "full_name": row[2], "role": row[3],
             "is_active": row[4], "created_at": row[5].isoformat()}
+
+
+
+class UserActiveRequest(BaseModel):
+    is_active: bool
+
+
+@app.patch("/api/v1/users/{user_id}/active", tags=["users"])
+def set_user_active(
+    user_id: int,
+    payload: UserActiveRequest,
+    admin: dict = Depends(require_school_admin),
+):
+    if user_id == admin["id"] and not payload.is_active:
+        raise HTTPException(status_code=400, detail="مدیر واردشده نمی‌تواند حساب خودش را غیرفعال کند.")
+    with db_connection() as connection:
+        row = connection.execute(
+            """
+            UPDATE users
+            SET is_active = %s
+            WHERE id = %s AND school_id = %s AND role IN ('teacher', 'student', 'parent')
+            RETURNING id, username, full_name, role, is_active
+            """,
+            (payload.is_active, user_id, admin["school_id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="کاربر در این مدرسه پیدا نشد.")
+    return {
+        "id": row[0],
+        "username": row[1],
+        "full_name": row[2],
+        "role": row[3],
+        "is_active": row[4],
+    }
